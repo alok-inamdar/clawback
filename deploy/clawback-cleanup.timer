@@ -1,5 +1,5 @@
 [Unit]
-Description=Run ClawBack reconcile and artifact cleanup hourly
+Description=Run ClawBack artifact cleanup hourly
 
 [Timer]
 OnCalendar=hourly

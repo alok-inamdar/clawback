@@ -1,5 +1,5 @@
 [Unit]
-Description=ClawBack hourly reconcile and artifact cleanup
+Description=ClawBack hourly artifact cleanup (never touches active runs)
 After=docker.service
 
 [Service]
@@ -10,7 +10,6 @@ SupplementaryGroups=docker
 WorkingDirectory=/srv/clawback/current
 EnvironmentFile=/etc/clawback/clawback.env
 Environment=HOME=/var/lib/clawback
-ExecStart=/usr/bin/make -C /srv/clawback/current reconcile
 ExecStart=/usr/bin/make -C /srv/clawback/current clean-artifacts
 NoNewPrivileges=yes
 PrivateTmp=yes
