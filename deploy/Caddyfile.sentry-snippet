@@ -1,0 +1,42 @@
+# Append this site block to the existing Caddyfile and reload Caddy only after `caddy validate`.
+# Separate site block for the Sentry tracing ClawBack instance; the judged site and holdbreaker blocks are untouched.
+clawback-sentry.130-210-88-87.sslip.io {
+	encode zstd gzip
+
+	header {
+		-Server
+		-X-Powered-By
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
+	route {
+		# Block every non-GET /api/* request except the single public live-challenge mutation.
+		@blocked_api {
+			path /api /api/*
+			not method GET
+			not {
+				path /api/live-challenges
+				method POST
+			}
+		}
+		respond @blocked_api 403
+
+		handle /api/live-challenges {
+			request_body {
+				max_size 4KiB
+			}
+			reverse_proxy 127.0.0.1:8766
+		}
+
+		handle {
+			request_body {
+				max_size 64KiB
+			}
+			reverse_proxy 127.0.0.1:8766
+		}
+	}
+}

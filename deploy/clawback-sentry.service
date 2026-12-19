@@ -1,0 +1,31 @@
+[Unit]
+Description=ClawBack Sentry tracing controller
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=clawback
+Group=clawback
+SupplementaryGroups=docker
+WorkingDirectory=/srv/clawback-sentry/current
+EnvironmentFile=/etc/clawback/clawback-sentry.env
+Environment=HOME=/var/lib/clawback-sentry
+ExecStart=/srv/clawback-sentry/current/.venv/bin/python -m clawback serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/clawback-sentry /var/lib/clawback-sentry /var/log/clawback-sentry
+StateDirectory=clawback-sentry
+LogsDirectory=clawback-sentry
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

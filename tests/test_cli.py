@@ -217,6 +217,78 @@ def test_agent_cli_applies_operation_key_prefix(
     assert len(stored) == 2
 
 
+def test_agent_reveal_compact_in_finish_and_inspect(
+    live_server: tuple[str, Any, Any],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = cli.main(
+        ["challenge", "create", "--seed", "commit-seed-0001", "--operation-key", "cli-compact-ch-01"]
+    )
+    created = json.loads(capsys.readouterr().out.strip())
+    assert code == 0, created
+    challenge_id = created["challenge"]["id"]
+
+    code, started = _run(
+        capsys,
+        "start",
+        "--challenge",
+        challenge_id,
+        "--target-hours",
+        "24",
+        "--operation-key",
+        "cli-compact-start-01",
+    )
+    assert code == 0, started
+    run_id = started["run"]["id"]
+    choice = started["available_actions"]["base_attempts"][0]
+
+    code, attempted = _run(
+        capsys,
+        "attempt",
+        "--run",
+        run_id,
+        "--candidate",
+        choice["snapshot_id"],
+        "--reason-code",
+        choice["reason_codes"][0],
+        "--operation-key",
+        "cli-compact-attempt-01",
+    )
+    assert code == 0, attempted
+
+    code, finished = _run(capsys, "finish", "--run", run_id, "--operation-key", "cli-compact-finish-01")
+    assert code == 0, finished
+    reveal = finished["challenge"]["reveal"]
+    assert "inventory" not in reveal
+    assert reveal["commitment_verified"] is True
+    assert reveal["faults"]
+    assert reveal["comparison"]
+    expected_keys = {
+        "filename",
+        "day_index",
+        "fault_type",
+        "detected",
+        "repaired",
+        "outcome",
+        "error_category",
+    }
+    for item in reveal["comparison"]:
+        assert set(item) == expected_keys
+    for key in ("seed", "salt", "commitment", "algorithm", "note"):
+        assert key in reveal
+
+    code, inspected = _run(capsys, "inspect", "--run", run_id)
+    assert code == 0, inspected
+    assert inspected["challenge"]["reveal"] == reveal
+
+    code, report = _run(capsys, "report", "--run", run_id)
+    assert code == 0, report
+    report_reveal = report["challenge"]["reveal"]
+    assert report_reveal["inventory"]
+    assert "injected_fault" in report_reveal["comparison"][0]
+    assert "observed" in report_reveal["comparison"][0]
+
+
 def test_rejects_arbitrary_command(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,

@@ -9,6 +9,7 @@ rendered message never leave the controller's private state directory.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import hmac
 import ipaddress
 import logging
@@ -153,15 +154,43 @@ def hash_client_ip(settings: Settings, client_ip: str) -> str:
 # ---------------------------------------------------------------- OpenClaw launcher
 
 
+def _read_otel_headers(path: Path) -> str:
+    if not path.is_file():
+        raise ValueError("OTEL headers file is missing")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if mode & 0o077:
+        raise ValueError("OTEL headers file must be owner-only")
+    headers = path.read_text(encoding="utf-8").strip()
+    if not headers:
+        raise ValueError("OTEL headers file is empty")
+    return headers
+
+
+def _launch_trace_parent(launch_id: UUID) -> str:
+    trace_id = launch_id.hex
+    span_id = hashlib.sha256(f"clawback-launch:{launch_id}".encode()).hexdigest()[:16]
+    return f"00-{trace_id}-{span_id}-01"
+
+
 def build_launcher_env(settings: Settings, launch_id: UUID) -> dict[str, str]:
     """Minimal clean environment for the OpenClaw turn: no inherited provider or controller secrets."""
-    return {
+    env = {
         "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
         "HOME": os.environ.get("HOME", str(Path.home())),
         "OPENCLAW_STATE_DIR": str(settings.resolved_openclaw_state_dir),
         "CLAWBACK_TOKEN_FILE": str(settings.token_file),
         "CLAWBACK_OPERATION_KEY_PREFIX": f"live-{launch_id.hex[:12]}-",
     }
+    if settings.instance_name != "clawback":
+        # A second instance must point the agent CLI at its own controller, not the default port.
+        env["CLAWBACK_API_URL"] = f"http://{settings.host}:{settings.port}"
+    if settings.otel_traces_endpoint and settings.otel_headers_file is not None:
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = settings.otel_traces_endpoint
+        env["OTEL_EXPORTER_OTLP_TRACES_HEADERS"] = _read_otel_headers(settings.otel_headers_file)
+        env["OTEL_SERVICE_NAME"] = "clawback-openclaw"
+        env["TRACEPARENT"] = _launch_trace_parent(launch_id)
+        env["OTEL_RESOURCE_ATTRIBUTES"] = f"clawback.launch_id={launch_id}"
+    return env
 
 
 def build_launcher_args(settings: Settings, message_file: Path, launch_id: UUID) -> list[str]:

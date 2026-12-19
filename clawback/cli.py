@@ -480,6 +480,44 @@ def _agent_reconstruct(settings: Settings, flags: dict[str, str | bool]) -> Json
     }
 
 
+def _compact_reveal(reveal: Any) -> Any:
+    if not isinstance(reveal, dict):
+        return reveal
+    compact = {key: value for key, value in reveal.items() if key != "inventory"}
+    comparison = reveal.get("comparison")
+    if isinstance(comparison, list):
+        items: list[Any] = []
+        for item in comparison:
+            if not isinstance(item, dict):
+                items.append(item)
+                continue
+            raw_injected = item.get("injected_fault")
+            raw_observed = item.get("observed")
+            injected = raw_injected if isinstance(raw_injected, dict) else {}
+            observed = raw_observed if isinstance(raw_observed, dict) else {}
+            items.append(
+                {
+                    "filename": injected.get("filename"),
+                    "day_index": injected.get("day_index"),
+                    "fault_type": injected.get("fault_type"),
+                    "detected": observed.get("detected"),
+                    "repaired": observed.get("repaired"),
+                    "outcome": observed.get("outcome"),
+                    "error_category": observed.get("error_category"),
+                }
+            )
+        compact["comparison"] = items
+    return compact
+
+
+def _compact_challenge(challenge: Any) -> Any:
+    if not isinstance(challenge, dict) or "reveal" not in challenge:
+        return challenge
+    compact = dict(challenge)
+    compact["reveal"] = _compact_reveal(challenge.get("reveal"))
+    return compact
+
+
 def _agent_inspect(settings: Settings, flags: dict[str, str | bool]) -> JsonDict:
     run_id = _uuid_arg(str(flags["run"]), "--run")
     status, detail = _api_request(settings, "GET", f"/api/runs/{run_id}")
@@ -520,7 +558,7 @@ def _agent_inspect(settings: Settings, flags: dict[str, str | bool]) -> JsonDict
         "cleanup_blocked": detail.get("cleanup_blocked"),
     }
     if detail.get("challenge") is not None:
-        result["challenge"] = detail.get("challenge")
+        result["challenge"] = _compact_challenge(detail.get("challenge"))
         result["probes"] = detail.get("probes", [])
         result["reconstructions"] = detail.get("reconstructions", [])
         result["actions"] = detail.get("actions", [])
@@ -555,7 +593,7 @@ def _agent_finish(settings: Settings, flags: dict[str, str | bool]) -> JsonDict:
         "verdict": payload.get("verdict"),
     }
     if payload.get("challenge") is not None:
-        result["challenge"] = payload.get("challenge")
+        result["challenge"] = _compact_challenge(payload.get("challenge"))
     return result
 
 

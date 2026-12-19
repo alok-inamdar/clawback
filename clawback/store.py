@@ -22,7 +22,7 @@ JsonDict = dict[str, Any]
 
 _PASSWORD_IN_URL = re.compile(r"(postgres(?:ql)?://[^:\s/@]+:)([^@\s]+)(@)", re.IGNORECASE)
 _SECRET_ASSIGNMENT = re.compile(
-    r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization|opencode_api_key)\b"
+    r"(?i)\b(password|passwd|secret|token|api[_-]?key|sentry[_-]?key|authorization|opencode_api_key)\b"
     r"(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)"
 )
 _BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")

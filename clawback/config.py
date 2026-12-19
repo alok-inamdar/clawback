@@ -12,6 +12,7 @@ from pathlib import Path
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
 _HOSTNAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$")
+_INSTANCE_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 DEFAULT_MIN_FREE_DISK_BYTES = 5 * 1024 * 1024 * 1024
 
 
@@ -37,6 +38,7 @@ def _env_float(name: str, default: float) -> float:
     return float(raw)
 
 
+
 @dataclass(frozen=True)
 class Settings:
     """All controller settings are local, bounded and loopback-only."""
@@ -44,6 +46,7 @@ class Settings:
     state_dir: Path
     token_file: Path
     database_url: str
+    instance_name: str = "clawback"
     host: str = "127.0.0.1"
     port: int = 8765
     attempt_timeout_seconds: float = 120.0
@@ -70,8 +73,12 @@ class Settings:
     openclaw_bin: Path | None = None
     openclaw_state_dir: Path | None = None
     live_log_dir: Path | None = None
+    otel_traces_endpoint: str | None = None
+    otel_headers_file: Path | None = None
 
     def __post_init__(self) -> None:
+        if not _INSTANCE_NAME_RE.fullmatch(self.instance_name):
+            raise ValueError("instance name must match ^[a-z][a-z0-9-]{0,30}$")
         if self.host not in LOOPBACK_HOSTS:
             raise ValueError("controller host must be a loopback address")
         if not 1 <= self.port <= 65535:
@@ -99,6 +106,10 @@ class Settings:
             raise ValueError("live timeout must be positive")
         if self.live_min_free_disk_bytes < 0 or self.max_labelled_containers < 0:
             raise ValueError("environment guards must be non-negative")
+
+    @property
+    def project_label(self) -> str:
+        return f"clawback.project={self.instance_name}"
 
     @property
     def fixtures_dir(self) -> Path:
@@ -180,10 +191,13 @@ class Settings:
         )
         live_log_raw = os.environ.get("CLAWBACK_LIVE_LOG_DIR", "").strip()
         live_log_dir = Path(live_log_raw).expanduser() if live_log_raw else state_dir / "live-logs"
+        otel_headers_raw = os.environ.get("CLAWBACK_OTEL_HEADERS_FILE", "").strip()
+        otel_headers_file = Path(otel_headers_raw).expanduser() if otel_headers_raw else None
         return cls(
             state_dir=state_dir,
             token_file=token_file,
             database_url=database_url,
+            instance_name=os.environ.get("CLAWBACK_INSTANCE", "").strip() or "clawback",
             host=os.environ.get("CLAWBACK_HOST", "127.0.0.1"),
             port=_env_int("CLAWBACK_PORT", 8765),
             attempt_timeout_seconds=_env_float("CLAWBACK_ATTEMPT_TIMEOUT_SECONDS", 120.0),
@@ -209,6 +223,8 @@ class Settings:
             openclaw_bin=openclaw_bin,
             openclaw_state_dir=openclaw_state_dir,
             live_log_dir=live_log_dir,
+            otel_traces_endpoint=os.environ.get("CLAWBACK_OTEL_TRACES_ENDPOINT", "").strip() or None,
+            otel_headers_file=otel_headers_file,
         )
 
 

@@ -357,7 +357,7 @@ class FixtureBuilder:
                 "--name",
                 name,
                 "--label",
-                "clawback.project=clawback",
+                self.settings.project_label,
                 "--label",
                 f"clawback.fixture={token}",
                 "--network",
@@ -414,7 +414,7 @@ class FixtureBuilder:
     def _cleanup_source(self, token: str) -> None:
         filters = [
             "--filter",
-            "label=clawback.project=clawback",
+            f"label={self.settings.project_label}",
             "--filter",
             f"label=clawback.fixture={token}",
         ]

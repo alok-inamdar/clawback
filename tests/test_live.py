@@ -35,7 +35,7 @@ from clawback.live import (
     render_message_template,
 )
 from clawback.runs import RunService
-from clawback.store import Database, utcnow
+from clawback.store import Database, Redactor, utcnow
 
 AUTH = {"X-Clawback-Token": TEST_TOKEN}
 ACCESS_CODE = "live-judge-access-code-0123456789abcdef"
@@ -335,6 +335,62 @@ def test_launcher_env_sets_unique_operation_key_prefix(seeded_settings: Settings
         "CLAWBACK_TOKEN_FILE",
         "CLAWBACK_OPERATION_KEY_PREFIX",
     }
+
+
+def test_launcher_env_without_otel_unchanged(seeded_settings: Settings, tmp_path: Path) -> None:
+    settings = _live_settings(seeded_settings, tmp_path, _quick_binary(tmp_path))
+    launch_id = uuid4()
+    expected = {
+        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        "HOME": os.environ.get("HOME", str(Path.home())),
+        "OPENCLAW_STATE_DIR": str(settings.resolved_openclaw_state_dir),
+        "CLAWBACK_TOKEN_FILE": str(settings.token_file),
+        "CLAWBACK_OPERATION_KEY_PREFIX": f"live-{launch_id.hex[:12]}-",
+    }
+    assert build_launcher_env(settings, launch_id) == expected
+    partial = dataclasses.replace(settings, otel_traces_endpoint="https://otlp.example.invalid/v1/traces")
+    assert build_launcher_env(partial, launch_id) == expected
+
+
+def test_launcher_env_points_second_instance_at_its_own_controller(
+    seeded_settings: Settings, tmp_path: Path
+) -> None:
+    settings = _live_settings(seeded_settings, tmp_path, _quick_binary(tmp_path))
+    second = dataclasses.replace(settings, instance_name="clawback-sentry", port=8766)
+    env = build_launcher_env(second, uuid4())
+    assert env["CLAWBACK_API_URL"] == "http://127.0.0.1:8766"
+    assert "CLAWBACK_API_URL" not in build_launcher_env(settings, uuid4())
+
+
+def test_launcher_env_with_otel_sets_tracing_and_hides_header(
+    seeded_settings: Settings, tmp_path: Path
+) -> None:
+    headers_file = tmp_path / "otel-headers"
+    header_value = "x-sentry-auth=Sentry sentry_key=CHANGE_ME_SENTRY_KEY"
+    headers_file.write_text(header_value + "\n", encoding="utf-8")
+    os.chmod(headers_file, 0o600)
+    endpoint = "https://otlp.example.invalid/api/1/otlp/v1/traces"
+    settings = _live_settings(
+        seeded_settings,
+        tmp_path,
+        _quick_binary(tmp_path),
+        otel_traces_endpoint=endpoint,
+        otel_headers_file=headers_file,
+    )
+    launch_id = uuid4()
+    env = build_launcher_env(settings, launch_id)
+    span_id = hashlib.sha256(f"clawback-launch:{launch_id}".encode()).hexdigest()[:16]
+    assert env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] == endpoint
+    assert env["OTEL_EXPORTER_OTLP_TRACES_HEADERS"] == header_value
+    assert env["OTEL_SERVICE_NAME"] == "clawback-openclaw"
+    assert env["TRACEPARENT"] == f"00-{launch_id.hex}-{span_id}-01"
+    assert env["OTEL_RESOURCE_ATTRIBUTES"] == f"clawback.launch_id={launch_id}"
+    assert len(env) == 10
+    serialised = json.dumps(env)
+    logged = Redactor(settings).text(serialised)
+    assert "CHANGE_ME_SENTRY_KEY" not in logged
+    assert "sentry_key=[redacted]" in logged
+    assert "CHANGE_ME_SENTRY_KEY" not in render_message_template(str(uuid4()))
 
 
 def test_launcher_timeout_kills_process_group_and_marks_interrupted(

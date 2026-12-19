@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import subprocess
 from pathlib import Path
@@ -181,6 +182,66 @@ def test_scoped_cleanup_on_timeout(seeded_settings: Settings, database: Database
     with pytest.raises(CleanupError):
         permanent_runtime.cleanup_scope(run_uuid, attempt_uuid)
     assert permanent_calls["count"] <= 3
+
+
+def test_runtime_labels_follow_instance_name(settings: Settings, tmp_path: Path) -> None:
+    custom = dataclasses.replace(settings, instance_name="clawback-sentry")
+    run_id = uuid4()
+    attempt_id = uuid4()
+    stale_run_id = uuid4()
+    stale_container = "a" * 64
+    other_instance_container = "b" * 64
+    staging = tmp_path / "stage"
+    (staging / "documents").mkdir(parents=True)
+    (staging / "dump.pgcustom").write_bytes(b"PGDMP-test")
+    ctx = AttemptContext(
+        run_id=run_id,
+        attempt_id=attempt_id,
+        staging_dir=staging,
+        manifest={"known_invoice_id": str(uuid4())},
+        deadline=10**9,
+        names=resource_names(attempt_id),
+    )
+    commands: list[list[str]] = []
+    state = {"cleanup_listed": False}
+
+    def runner(args: list[str], timeout: float, input_bytes: bytes | None, env: dict[str, str] | None) -> CommandResult:
+        commands.append(args)
+        if args[:2] == ["docker", "info"]:
+            return CommandResult(0, b"29.8.2\n")
+        if args[:2] == ["docker", "ps"]:
+            if state["cleanup_listed"] and f"label={custom.project_label}" in args:
+                state["cleanup_listed"] = False
+                return CommandResult(0, (stale_container + "\n" + other_instance_container + "\n").encode())
+            return CommandResult(0, b"")
+        if args[:4] == ["docker", "container", "inspect", stale_container]:
+            labels_map = {"clawback.project": "clawback-sentry", "clawback.run": str(stale_run_id)}
+            return CommandResult(0, json.dumps([{"Config": {"Labels": labels_map}, "Name": "/c"}]).encode())
+        if args[:4] == ["docker", "container", "inspect", other_instance_container]:
+            labels_map = {"clawback.project": "clawback", "clawback.run": str(stale_run_id)}
+            return CommandResult(0, json.dumps([{"Config": {"Labels": labels_map}, "Name": "/c"}]).encode())
+        if args[:2] == ["docker", "rm"]:
+            return CommandResult(0, b"")
+        if args[:3] == ["docker", "network", "create"]:
+            return CommandResult(0, b"")
+        if args[:3] == ["docker", "volume", "create"]:
+            return CommandResult(0, b"")
+        return CommandResult(0, b"")
+
+    runtime = DockerRuntime(custom, runner=runner, disk_free_fn=lambda: 10**12)
+    runtime.check_available()
+    runtime.create_network(ctx)
+    runtime.create_volume(ctx)
+    state["cleanup_listed"] = True
+    removed = runtime.cleanup_orphans(set())
+    assert removed == {"containers": 1, "networks": 0, "volumes": 0}
+
+    assert any(f"label={custom.project_label}" in cmd for cmd in commands)
+    assert all("label=clawback.project=clawback" not in cmd for cmd in commands)
+    create_network_cmd = next(cmd for cmd in commands if cmd[:3] == ["docker", "network", "create"])
+    assert custom.project_label in create_network_cmd
+    assert ["docker", "rm", "-f", "-v", stale_container] in commands
+    assert all(other_instance_container not in cmd for cmd in commands if cmd[:2] == ["docker", "rm"])
 
 
 def test_cleanup_failure_blocks_retry(seeded_settings: Settings, database: Database) -> None:

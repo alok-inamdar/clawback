@@ -26,7 +26,6 @@ from clawback.config import Settings, free_disk_bytes
 
 JsonDict = dict[str, Any]
 
-PROJECT_LABEL = "clawback.project=clawback"
 REQUIRED_TABLES = ("customers", "documents", "invoices")
 _HEX_ID = re.compile(r"^[0-9a-f]{12,64}$")
 _VOLUME_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
@@ -117,10 +116,10 @@ class AttemptContext:
     names: ResourceNames
 
 
-def labels(run_id: UUID, attempt_id: UUID) -> list[str]:
+def labels(run_id: UUID, attempt_id: UUID, project_label: str) -> list[str]:
     return [
         "--label",
-        PROJECT_LABEL,
+        project_label,
         "--label",
         f"clawback.run={_validate_uuid(run_id)}",
         "--label",
@@ -251,7 +250,7 @@ class DockerRuntime:
         if self._disk_free() < self.settings.live_min_free_disk_bytes:
             raise IsolationError("insufficient_free_disk")
         labelled = self._run(
-            ["ps", "-aq", "--filter", f"label={PROJECT_LABEL}"],
+            ["ps", "-aq", "--filter", f"label={self.settings.project_label}"],
             deadline=deadline,
             timeout=5.0,
         )
@@ -279,7 +278,7 @@ class DockerRuntime:
             "--driver",
             "bridge",
             "--internal",
-            *labels(ctx.run_id, ctx.attempt_id),
+            *labels(ctx.run_id, ctx.attempt_id, self.settings.project_label),
             names.network,
         ]
         self._require(self._run(args, deadline=ctx.deadline), "network_create_failed", isolation=True)
@@ -291,7 +290,7 @@ class DockerRuntime:
         args = [
             "volume",
             "create",
-            *labels(ctx.run_id, ctx.attempt_id),
+            *labels(ctx.run_id, ctx.attempt_id, self.settings.project_label),
             names.volume,
         ]
         self._require(self._run(args, deadline=ctx.deadline), "volume_create_failed", isolation=True)
@@ -307,7 +306,7 @@ class DockerRuntime:
             "-i",
             "--name",
             names.stage,
-            *labels(ctx.run_id, ctx.attempt_id),
+            *labels(ctx.run_id, ctx.attempt_id, self.settings.project_label),
             "--network",
             "none",
             "--read-only",
@@ -353,7 +352,7 @@ class DockerRuntime:
             "-d",
             "--name",
             names.db,
-            *labels(ctx.run_id, ctx.attempt_id),
+            *labels(ctx.run_id, ctx.attempt_id, self.settings.project_label),
             "--network",
             names.network,
             "--network-alias",
@@ -466,7 +465,7 @@ class DockerRuntime:
             "--rm",
             "--name",
             names.restore,
-            *labels(ctx.run_id, ctx.attempt_id),
+            *labels(ctx.run_id, ctx.attempt_id, self.settings.project_label),
             "--network",
             names.network,
             "--memory",
@@ -590,7 +589,7 @@ class DockerRuntime:
             "-d",
             "--name",
             names.app,
-            *labels(ctx.run_id, ctx.attempt_id),
+            *labels(ctx.run_id, ctx.attempt_id, self.settings.project_label),
             "--network",
             names.network,
             "--network-alias",
@@ -640,7 +639,7 @@ class DockerRuntime:
             "--rm",
             "--name",
             names.probe,
-            *labels(ctx.run_id, ctx.attempt_id),
+            *labels(ctx.run_id, ctx.attempt_id, self.settings.project_label),
             "--network",
             names.network,
             "--memory",
@@ -758,7 +757,7 @@ class DockerRuntime:
         attempt_s = _validate_uuid(attempt_id)
         label_args = [
             "--filter",
-            f"label={PROJECT_LABEL}",
+            f"label={self.settings.project_label}",
             "--filter",
             f"label=clawback.run={run_s}",
             "--filter",
@@ -793,7 +792,9 @@ class DockerRuntime:
     ) -> dict[str, int]:
         removed = {"containers": 0, "networks": 0, "volumes": 0}
         try:
-            container_ids = self._list_ids(["ps", "-aq", "--filter", f"label={PROJECT_LABEL}"], timeout, deadline)
+            container_ids = self._list_ids(
+                ["ps", "-aq", "--filter", f"label={self.settings.project_label}"], timeout, deadline
+            )
             for container_id in container_ids:
                 if not _HEX_ID.match(container_id):
                     raise CleanupError("unexpected_container_identifier")
@@ -807,7 +808,7 @@ class DockerRuntime:
                 config = entry.get("Config") if isinstance(entry, dict) else {}
                 label_map = config.get("Labels") if isinstance(config, dict) else {}
                 label_map = label_map if isinstance(label_map, dict) else {}
-                if label_map.get("clawback.project") != "clawback":
+                if label_map.get("clawback.project") != self.settings.instance_name:
                     continue
                 run_label = label_map.get("clawback.run")
                 name = str(entry.get("Name", "")).lstrip("/") if isinstance(entry, dict) else ""
@@ -826,8 +827,18 @@ class DockerRuntime:
                 removed["containers"] += 1
 
             for kind, ls_args, rm_verb, key in (
-                ("network", ["network", "ls", "-q", "--filter", f"label={PROJECT_LABEL}"], "network", "networks"),
-                ("volume", ["volume", "ls", "-q", "--filter", f"label={PROJECT_LABEL}"], "volume", "volumes"),
+                (
+                    "network",
+                    ["network", "ls", "-q", "--filter", f"label={self.settings.project_label}"],
+                    "network",
+                    "networks",
+                ),
+                (
+                    "volume",
+                    ["volume", "ls", "-q", "--filter", f"label={self.settings.project_label}"],
+                    "volume",
+                    "volumes",
+                ),
             ):
                 ids = self._list_ids(ls_args, timeout, deadline)
                 for resource_id in ids:
@@ -844,7 +855,7 @@ class DockerRuntime:
                     entry = data[0] if isinstance(data, list) and data else {}
                     label_map = entry.get("Labels") if isinstance(entry, dict) else {}
                     label_map = label_map if isinstance(label_map, dict) else {}
-                    if label_map.get("clawback.project") != "clawback":
+                    if label_map.get("clawback.project") != self.settings.instance_name:
                         continue
                     run_label = label_map.get("clawback.run")
                     if run_label and str(run_label) in active:
