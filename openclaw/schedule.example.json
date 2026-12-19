@@ -1,0 +1,27 @@
+{
+  "_example": "DISABLED example for OpenClaw 2026.12.13 (installed project-locally under .tools). Jobs live in OpenClaw's SQLite state; this file is a reviewed template, not a config file to load. Do not enable a recurring job without explicit operator approval.",
+  "_timezone": "Choose an explicit IANA zone. Asia/Kolkata is shown only as an example (02:00 IST); replace it if the operator selects another zone.",
+  "_howToCreateDisabled": "From the ClawBack project root, with the OpenClaw CLI configured for DeepSeek V4.1 Flash: openclaw automations add --name \"ClawBack nightly invoice recovery drill\" --cron \"0 2 * * *\" --tz \"Asia/Kolkata\" --session \"session:<replace-with-existing-session-key>\" --message \"Run the ClawBack nightly invoice recovery drill for the standard scenario with a 24h recovery point target. Use the clawback skill and report the verdict in this existing session.\" --model \"deepseek-v4.1-flash\" --tools \"exec\" --disabled --json. Enabling is a separate explicit action (openclaw automations enable <jobId>).",
+  "_reporting": "sessionTarget session:<existing-session-key> with delivery mode none runs in that persistent conversation and puts the normal final reply there. No external messaging destination is configured.",
+  "_overlapAndStaleness": "Overlapping runs are rejected by the controller with 409 run_already_active; the scheduled session should report the overlap instead of starting another drill. If the laptop is asleep at 02:00, execution is not guaranteed. After a missed or interrupted run, the dashboard shows stale or interrupted status; reconcile before retrying.",
+  "_provider": "Use only the configured DeepSeek V4.1 Flash model with the existing account entitlement. No fallback provider or paid overage is configured in this example.",
+  "enabled": false,
+  "name": "ClawBack nightly invoice recovery drill",
+  "description": "Nightly synthetic invoice recovery drill at 02:00 in the selected zone, reporting into the existing session.",
+  "schedule": {
+    "kind": "cron",
+    "expr": "0 2 * * *",
+    "tz": "Asia/Kolkata"
+  },
+  "sessionTarget": "session:<existing-session-key>",
+  "payload": {
+    "kind": "agentTurn",
+    "message": "Run the ClawBack nightly invoice recovery drill for the standard scenario with a 24h recovery point target. Follow the clawback skill: inventory, start, choose the permitted next candidate from evidence, retry infrastructure errors once, finish only when allowed, and report the honest verdict in this existing session. If another drill is active, report the overlap and do not start one.",
+    "model": "deepseek-v4.1-flash",
+    "fallbacks": [],
+    "toolsAllow": ["exec"]
+  },
+  "delivery": {
+    "mode": "none"
+  }
+}

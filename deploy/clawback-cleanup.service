@@ -1,0 +1,24 @@
+[Unit]
+Description=ClawBack hourly reconcile and artifact cleanup
+After=docker.service
+
+[Service]
+Type=oneshot
+User=clawback
+Group=clawback
+SupplementaryGroups=docker
+WorkingDirectory=/srv/clawback/current
+EnvironmentFile=/etc/clawback/clawback.env
+Environment=HOME=/var/lib/clawback
+ExecStart=/usr/bin/make -C /srv/clawback/current reconcile
+ExecStart=/usr/bin/make -C /srv/clawback/current clean-artifacts
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/clawback /var/lib/clawback /var/log/clawback
+StateDirectory=clawback
+LogsDirectory=clawback
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077

@@ -1,0 +1,31 @@
+# Local environment, tools and generated runtime state
+.venv/
+.tools/
+.openclaw/
+node_modules/
+web/node_modules/
+web/dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Secrets and owner-only local configuration
+.env
+.env.*
+*.pem
+*.key
+secrets/
+*-token
+
+# Scratch plans and runtime artifacts
+PLAN-*.md
+var/
+artifacts/
+state/
+*.log
+.DS_Store

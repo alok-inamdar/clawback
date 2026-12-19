@@ -1,0 +1,24 @@
+name: clawback
+
+services:
+  control-db:
+    image: postgres:16-alpine
+    container_name: clawback-control-db
+    environment:
+      POSTGRES_USER: clawback
+      POSTGRES_PASSWORD: ${CLAWBACK_DB_PASSWORD:-clawback_local_dev}
+      POSTGRES_DB: clawback
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - clawback-control-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U clawback -d clawback"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: ${CLAWBACK_DB_RESTART:-no}
+
+volumes:
+  clawback-control-data:
+    name: clawback-control-data
