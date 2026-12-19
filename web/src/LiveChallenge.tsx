@@ -297,7 +297,7 @@ export default function LiveChallenge({
             </button>
           </div>
           <p id="live-challenge-help" className="inline-note">
-            Live runs take about 3–8 minutes. {status.remaining_today} of {status.daily_cap} left today.
+            Live runs usually take 1–3 minutes. {status.remaining_today} of {status.daily_cap} left today.
           </p>
         </form>
       )}
